@@ -1,27 +1,48 @@
 package com.spotify.confidence;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.protobuf.CodedOutputStream;
 import com.spotify.confidence.shaded.flags.resolver.v1.ResolveReason;
 import com.spotify.telemetry.v1.LibraryTraces;
 import com.spotify.telemetry.v1.Monitoring;
 import com.spotify.telemetry.v1.Platform;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.ArrayDeque;
+import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 public class Telemetry {
-  private final ConcurrentLinkedQueue<LibraryTraces.Trace> traces = new ConcurrentLinkedQueue<>();
+  static final int MAX_UPLOAD_BYTES = 768 * 1024;
+  // Room for client_secret, wrapper fields and growth of nested length prefixes.
+  private static final int REQUEST_OVERHEAD_BYTES = 512;
+  private static final int TRACES_FIELD_NUMBER = 3;
+
+  private final ArrayDeque<LibraryTraces.Trace> traces = new ArrayDeque<>();
   private final boolean isProvider;
+  private final @Nullable Consumer<Monitoring> uploader;
+  private final int maxBytes;
+  private int tracesBytes = 0;
 
   public Telemetry() {
-    this.isProvider = false;
+    this(false);
   }
 
   public Telemetry(boolean isProvider) {
+    this(isProvider, null);
+  }
+
+  public Telemetry(boolean isProvider, @Nullable Consumer<Monitoring> uploader) {
+    this(isProvider, uploader, MAX_UPLOAD_BYTES);
+  }
+
+  @VisibleForTesting
+  Telemetry(boolean isProvider, @Nullable Consumer<Monitoring> uploader, int maxBytes) {
     this.isProvider = isProvider;
+    this.uploader = uploader;
+    this.maxBytes = maxBytes - REQUEST_OVERHEAD_BYTES;
   }
 
   public void appendLatency(long latency) {
-    traces.add(
+    append(
         LibraryTraces.Trace.newBuilder()
             .setId(LibraryTraces.TraceId.TRACE_ID_RESOLVE_LATENCY)
             .setRequestTrace(
@@ -35,7 +56,7 @@ public class Telemetry {
   public void appendEvaluation(
       LibraryTraces.Trace.EvaluationTrace.EvaluationReason reason,
       LibraryTraces.Trace.EvaluationTrace.EvaluationErrorCode errorCode) {
-    traces.add(
+    append(
         LibraryTraces.Trace.newBuilder()
             .setId(LibraryTraces.TraceId.TRACE_ID_FLAG_EVALUATION)
             .setEvaluationTrace(
@@ -44,6 +65,47 @@ public class Telemetry {
                     .setErrorCode(errorCode)
                     .build())
             .build());
+  }
+
+  private void append(LibraryTraces.Trace trace) {
+    final int size = CodedOutputStream.computeMessageSize(TRACES_FIELD_NUMBER, trace);
+    Monitoring toUpload = null;
+    synchronized (this) {
+      if (uploader != null && !traces.isEmpty() && tracesBytes + size > maxBytes) {
+        toUpload = drain();
+      }
+      while (!traces.isEmpty() && tracesBytes + size > maxBytes) {
+        tracesBytes -= CodedOutputStream.computeMessageSize(TRACES_FIELD_NUMBER, traces.poll());
+      }
+      traces.add(trace);
+      tracesBytes += size;
+    }
+    upload(toUpload);
+  }
+
+  /** Uploads buffered traces, fire-and-forget. */
+  public void flush() {
+    final Monitoring toUpload;
+    synchronized (this) {
+      toUpload = traces.isEmpty() ? null : drain();
+    }
+    upload(toUpload);
+  }
+
+  private Monitoring drain() {
+    final Monitoring snapshot = getSnapshotInternal();
+    traces.clear();
+    tracesBytes = 0;
+    return snapshot;
+  }
+
+  private void upload(@Nullable Monitoring monitoring) {
+    if (monitoring == null || uploader == null) return;
+    try {
+      uploader.accept(monitoring);
+    } catch (RuntimeException ignored) {
+      // Telemetry must never fail the caller.
+    }
   }
 
   public static LibraryTraces.Trace.EvaluationTrace.EvaluationReason mapReason(
@@ -105,14 +167,8 @@ public class Telemetry {
     }
   }
 
-  public Monitoring getSnapshot() {
-    final Monitoring snapshot = getSnapshotInternal();
-    clear();
-    return snapshot;
-  }
-
   @VisibleForTesting
-  public Monitoring getSnapshotInternal() {
+  public synchronized Monitoring getSnapshotInternal() {
     final LibraryTraces libraryTraces =
         LibraryTraces.newBuilder()
             .setLibrary(
@@ -127,10 +183,6 @@ public class Telemetry {
         .setPlatform(Platform.PLATFORM_JAVA)
         .addLibraryTraces(libraryTraces)
         .build();
-  }
-
-  private void clear() {
-    traces.clear();
   }
 
   public boolean isProvider() {

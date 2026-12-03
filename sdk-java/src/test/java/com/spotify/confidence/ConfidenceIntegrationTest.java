@@ -15,11 +15,9 @@ import com.spotify.confidence.shaded.flags.resolver.v1.ResolveFlagsRequest;
 import com.spotify.confidence.shaded.flags.resolver.v1.ResolveFlagsResponse;
 import com.spotify.confidence.shaded.flags.resolver.v1.ResolvedFlag;
 import com.spotify.confidence.shaded.flags.types.v1.FlagSchema;
-import com.spotify.confidence.telemetry.FakeTelemetryClientInterceptor;
 import com.spotify.telemetry.v1.LibraryTraces;
 import com.spotify.telemetry.v1.Monitoring;
 import io.grpc.ManagedChannel;
-import io.grpc.Metadata;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.inprocess.InProcessChannelBuilder;
@@ -57,7 +55,6 @@ final class ConfidenceIntegrationTest {
   static final String serverName = InProcessServerBuilder.generateName();
   private Telemetry telemetry;
   private Confidence confidence;
-  private FakeTelemetryClientInterceptor telemetryInterceptor;
 
   @BeforeAll
   static void before() throws IOException {
@@ -75,10 +72,8 @@ final class ConfidenceIntegrationTest {
     final FakeEventSenderEngine fakeEventSender = new FakeEventSenderEngine(new FakeClock());
     channel = InProcessChannelBuilder.forName(serverName).directExecutor().build();
     telemetry = new Telemetry();
-    telemetryInterceptor = new FakeTelemetryClientInterceptor(telemetry);
     final FlagResolverClientImpl flagResolver =
-        new FlagResolverClientImpl(
-            new GrpcFlagResolver("fake-secret", channel, telemetryInterceptor, 1_000), telemetry);
+        new FlagResolverClientImpl(new GrpcFlagResolver("fake-secret", channel, 1_000), telemetry);
     confidence = Confidence.create(fakeEventSender, flagResolver, "", telemetry);
   }
 
@@ -444,7 +439,7 @@ final class ConfidenceIntegrationTest {
   }
 
   @Test
-  public void resolvesContainHeaderWithTelemetryData() {
+  public void resolvesCollectTelemetryData() {
     mockSampleResponse();
 
     confidence.withContext(SAMPLE_CONTEXT).getEvaluation("flag.prop-E", 1000);
@@ -471,32 +466,6 @@ final class ConfidenceIntegrationTest {
                 .EVALUATION_ERROR_CODE_UNSPECIFIED);
 
     confidence.withContext(SAMPLE_CONTEXT).getEvaluation("flag.prop-Y", 1000);
-
-    // verify that the grpc request contains telemetry data in the header
-    final Metadata storedHeaders = telemetryInterceptor.getStoredHeaders();
-    assertThat(storedHeaders.containsKey(TelemetryClientInterceptor.HEADER_KEY)).isTrue();
-  }
-
-  @Test
-  public void resolveDoesNotContainHeaderWithTelemetryDataWhenDisabled() {
-    final FakeEventSenderEngine fakeEventSender = new FakeEventSenderEngine(new FakeClock());
-    channel = InProcessChannelBuilder.forName(serverName).directExecutor().build();
-    // telemetry is null
-    final FakeTelemetryClientInterceptor nullTelemetryInterceptor =
-        new FakeTelemetryClientInterceptor(null);
-    final FlagResolverClientImpl flagResolver =
-        new FlagResolverClientImpl(
-            new GrpcFlagResolver("fake-secret", channel, nullTelemetryInterceptor, 1_000));
-    confidence = Confidence.create(fakeEventSender, flagResolver, "clientKey");
-
-    mockSampleResponse();
-
-    confidence.withContext(SAMPLE_CONTEXT).getEvaluation("flag.prop-E", 1000);
-    confidence.withContext(SAMPLE_CONTEXT).getEvaluation("flag.prop-E", 1000);
-
-    // verify that the grpc request does not contain telemetry data in the header
-    final Metadata storedHeaders = nullTelemetryInterceptor.getStoredHeaders();
-    assertThat(storedHeaders.containsKey(TelemetryClientInterceptor.HEADER_KEY)).isFalse();
   }
 
   //////

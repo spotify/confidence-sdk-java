@@ -72,11 +72,8 @@ final class FeatureProviderTest {
     final FakeEventSenderEngine fakeEventSender = new FakeEventSenderEngine(new FakeClock());
     channel = InProcessChannelBuilder.forName(serverName).directExecutor().build();
     telemetry = new Telemetry(true);
-    final TelemetryClientInterceptor telemetryInterceptor =
-        new TelemetryClientInterceptor(telemetry);
     final FlagResolverClientImpl flagResolver =
-        new FlagResolverClientImpl(
-            new GrpcFlagResolver("fake-secret", channel, telemetryInterceptor, 1_000), telemetry);
+        new FlagResolverClientImpl(new GrpcFlagResolver("fake-secret", channel, 1_000), telemetry);
     final Confidence confidence =
         Confidence.create(fakeEventSender, flagResolver, "clientKey", telemetry);
     final FeatureProvider featureProvider = new ConfidenceFeatureProvider(confidence);
@@ -516,7 +513,7 @@ final class FeatureProviderTest {
   }
 
   @Test
-  public void resolvesContainHeaderWithTelemetryData() {
+  public void resolvesCollectTelemetryData() {
     mockSampleResponse();
 
     client.getIntegerDetails("flag.prop-E", 1000, SAMPLE_CONTEXT);

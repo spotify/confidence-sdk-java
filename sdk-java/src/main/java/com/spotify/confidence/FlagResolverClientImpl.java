@@ -52,6 +52,9 @@ class FlagResolverClientImpl implements FlagResolverClient {
 
   @Override
   public void close() {
+    if (telemetry != null) {
+      telemetry.flush();
+    }
     this.grpcFlagResolver.close();
   }
 }
