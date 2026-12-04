@@ -10,6 +10,7 @@ import "google/api/field_behavior.proto";
 import "confidence/flags/admin/v1/flags_api.proto";
 import "confidence/flags/resolver/v1/types.proto";
 import "confidence/flags/resolver/v1/events/events.proto";
+import "confidence/telemetry.proto";
 
 option java_package = "com.spotify.confidence.shaded.flags.resolver.v1";
 option java_multiple_files = true;
@@ -25,6 +26,8 @@ service InternalFlagLoggerService {
   // (-- api-linter: core::0136::http-uri-suffix=disabled
   //     aip.dev/not-precedent: Disabled because the additional binding. --)
   rpc WriteFlagAssigned(WriteFlagAssignedRequest) returns (WriteFlagAssignedResponse){}
+
+  rpc UploadTelemetry(UploadTelemetryRequest) returns (UploadTelemetryResponse){}
 }
 
 message WriteFlagLogsRequest {
@@ -119,3 +122,10 @@ message ResolveTokenV1 {
     string assignment_id = 8;
   }
 }
+
+message UploadTelemetryRequest {
+  string client_secret = 1;
+  confidence.telemetry.v1.Monitoring monitoring = 2;
+}
+
+message UploadTelemetryResponse {}

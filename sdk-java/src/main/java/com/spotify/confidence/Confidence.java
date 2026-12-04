@@ -455,12 +455,10 @@ public abstract class Confidence implements FlagEvaluator, EventSender, Closeabl
 
     public Confidence build() {
       final FlagResolverClient flagResolverClient;
-      final Telemetry telemetry = disableTelemetry ? null : new Telemetry(isProvider);
-      final TelemetryClientInterceptor telemetryInterceptor =
-          new TelemetryClientInterceptor(telemetry);
       final GrpcFlagResolver flagResolver =
-          new GrpcFlagResolver(
-              clientSecret, flagResolverManagedChannel, telemetryInterceptor, resolveDeadlineMs);
+          new GrpcFlagResolver(clientSecret, flagResolverManagedChannel, resolveDeadlineMs);
+      final Telemetry telemetry =
+          disableTelemetry ? null : new Telemetry(isProvider, flagResolver::uploadTelemetry);
 
       flagResolverClient = new FlagResolverClientImpl(flagResolver, telemetry);
 
