@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 
 public class Telemetry {
-  static final int MAX_UPLOAD_BYTES = 768 * 1024;
+  static final int MAX_UPLOAD_BYTES = 256 * 1024;
   // Room for client_secret, wrapper fields and growth of nested length prefixes.
   private static final int REQUEST_OVERHEAD_BYTES = 512;
   private static final int TRACES_FIELD_NUMBER = 3;
